@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyZina Distribution</title>
+<style>
+:root{--burgundy:#52070C;--orange:#D65919;--cream:#FBF5EC;--choc:#2E1A12;--line:#e6dacb}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.4 system-ui,sans-serif;color:var(--choc);background:var(--cream);height:100vh;height:100dvh;display:flex;flex-direction:column}
+header{background:var(--burgundy);color:#fff;display:flex;gap:10px;align-items:center;padding:8px 12px;flex-wrap:wrap}
+header b{font-size:16px}
+#global{flex:1;min-width:150px;max-width:420px}
+#results{position:absolute;z-index:2000;top:48px;left:12px;right:12px;max-width:460px;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0003;max-height:60vh;overflow:auto;display:none}
+#results div{padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+main{flex:1;display:flex;min-height:0}
+aside{width:390px;display:flex;flex-direction:column;border-inline-end:1px solid var(--line);min-height:0}
+nav{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+nav button{flex:1;border:0;border-radius:0;background:none;padding:9px 4px}
+nav button.on{border-bottom:3px solid var(--orange);font-weight:700}
+#panel{overflow:auto;padding:12px;flex:1}
+#mapwrap{flex:1;position:relative;min-width:0}
+#map{position:absolute;inset:0;z-index:0}
+#bar{position:absolute;z-index:1000;top:10px;left:50%;transform:translateX(-50%);background:#fff;border:2px solid var(--orange);border-radius:8px;padding:8px 10px;display:none;gap:8px;align-items:center;width:max-content;max-width:94%;flex-wrap:wrap}
+input,select,textarea,button{font:inherit;color:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#fff}
+button{cursor:pointer}
+button.p{background:var(--orange);border-color:var(--orange);color:#fff;font-weight:600}
+button.d{color:#a11}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center}
+.row>select,.row>input[type=text]{flex:1;min-width:100px}
+.card{background:#fff;border:1px solid var(--line);border-radius:9px;padding:9px 10px;margin-bottom:8px;display:flex;gap:9px;align-items:flex-start}
+.card>.g{flex:1;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+.muted{color:#7d6a5f;font-size:12.5px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:5px}
+h2{font-size:17px;margin:4px 0 8px}h3{font-size:14px;margin:16px 0 6px}
+table{width:100%;border-collapse:collapse;background:#fff;margin-bottom:8px}
+td,th{border:1px solid var(--line);padding:5px 7px;text-align:start}
+.stats{display:flex;gap:6px;margin-bottom:8px}
+.stats div{flex:1;background:#fff;border:1px solid var(--line);border-radius:8px;padding:7px;text-align:center}
+.stats b{display:block;font-size:17px}
+dialog{border:0;border-radius:12px;padding:16px;width:min(460px,94vw);max-height:90vh;overflow:auto;color:var(--choc)}
+dialog::backdrop{background:#0007}
+dialog label{display:block;margin-bottom:8px;font-size:12.5px;font-weight:600}
+dialog label input,dialog label select,dialog label textarea{display:block;width:100%;font-weight:400;margin-top:2px;font-size:14px}
+.warn{background:#fff0d6;border:1px solid #e8b255;border-radius:8px;padding:8px;margin-bottom:8px}
+@media(max-width:760px){main{flex-direction:column-reverse}aside{width:100%;height:56%;border-top:1px solid var(--line)}#mapwrap{height:44%}}
+</style>
+</head>
+<body>
+<header><b>MyZina Distribution</b><input id="global" type="search" placeholder="Search stores, drivers, zones, notes…"></header>
+<div id="results"></div>
+<main>
+<aside><nav id="nav"></nav><div id="panel"></div></aside>
+<div id="mapwrap"><div id="map"></div><div id="bar"></div></div>
+</main>
+<dialog id="dlg"></dialog>
+<script>
+"use strict";
+const KEY='myzina.data',SET='myzina.settings';
+const STATUS={new:['New','#777777'],interested:['Interested','#2563eb'],test:['Wants to test','#7c3aed'],ordering:['Ordering','#15803d'],thinking:['Thinking','#d97706'],no:['Not interested','#b91c1c']};
+const ZCOL=['#D65919','#2563eb','#15803d','#7c3aed','#b91c1c','#0e7490','#a16207'];
+const blank=()=>({v:1,stores:[],boxTypes:[],zones:[],drivers:[],starts:[],routes:[],lastBackup:null});
+const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
+let db=Object.assign(blank(),read(KEY,{}));
+let settings=Object.assign({gkey:'',searchLimit:100,searches:0,searchDay:''},read(SET,{}));
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert('Could not save in this browser. Download a backup now (Data tab).')}}
+function saveSet(){try{localStorage.setItem(SET,JSON.stringify(settings))}catch(e){}}
+
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const get=(list,id)=>db[list].find(x=>x.id===id);
+const num=v=>Math.max(0,Number(v)||0);
+const money=v=>Math.round(v*100)/100+' DA';
+const sum=o=>Object.values(o||{}).reduce((a,b)=>a+b,0);
+const opts=(pairs,sel,first)=>(first!==undefined?`<option value="">${esc(first)}</option>`:'')+pairs.map(([v,l])=>`<option value="${esc(v)}"${v===sel?' selected':''}>${esc(l)}</option>`).join('');
+const named=list=>db[list].map(x=>[x.id,x.name]);
+const statusOpts=(sel,first)=>opts(Object.entries(STATUS).map(([k,v])=>[k,v[0]]),sel,first);
+
+function inPoly(lat,lng,p){let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const[a,b]=p[i],[d,e]=p[j];if((b>lng)!==(e>lng)&&lat<(d-a)*(lng-b)/(e-b)+a)c=!c}return c}
+const zoneOf=s=>s.zoneId?get('zones',s.zoneId):db.zones.find(z=>inPoly(s.lat,s.lng,z.points));
+const driverOf=s=>get('drivers',s.driverId||zoneOf(s)?.driverId);
+const qtyText=b=>db.boxTypes.filter(t=>b?.[t.id]).map(t=>`${b[t.id]} × ${t.name}`).join(', ')||'no boxes';
+const valueOf=b=>db.boxTypes.reduce((a,t)=>a+(b?.[t.id]||0)*t.price,0);
+const owed=s=>s.deliveries.reduce((a,d)=>a+(d.result==='delivered'?d.amount-d.paid:0),0);
+const lastVisit=s=>s.visits.reduce((a,v)=>v.date>a?v.date:a,'');
+function totals(stores){
+  const t={};stores.forEach(s=>Object.entries(s.boxes).forEach(([k,q])=>t[k]=(t[k]||0)+q));
+  if(!db.boxTypes.length)return '<p class="muted">No box types yet.</p>';
+  let boxes=0,cookies=0;
+  const rows=db.boxTypes.map(b=>{const q=t[b.id]||0;boxes+=q;cookies+=q*b.cookies;return`<tr><td>${esc(b.name)}</td><td>${q}</td><td>${q*b.cookies}</td></tr>`}).join('');
+  return`<table><tr><th>Box</th><th>Boxes</th><th>Cookies</th></tr>${rows}<tr><th>Total</th><th>${boxes}</th><th>${cookies}</th></tr></table>`;
+}
+
+/* ---------- state ---------- */
+let tab='stores',view=null,mode=null,draft=[],selected=new Set(),plan=null;
+const F={q:'',status:'',box:'',min:'',zone:'',driver:'',sort:'name'};
+function filtered(){
+  const q=F.q.toLowerCase();
+  const r=db.stores.filter(s=>(!q||[s.name,s.contact,s.phone,s.notes].join(' ').toLowerCase().includes(q))
+    &&(!F.status||s.status===F.status)
+    &&(!F.box||s.boxes[F.box]>0)
+    &&(F.min===''||(F.box?s.boxes[F.box]||0:sum(s.boxes))>=num(F.min))
+    &&(!F.zone||zoneOf(s)?.id===F.zone)
+    &&(!F.driver||driverOf(s)?.id===F.driver));
+  const by={name:(a,b)=>a.name.localeCompare(b.name),boxes:(a,b)=>sum(b.boxes)-sum(a.boxes),owed:(a,b)=>owed(b)-owed(a),visit:(a,b)=>lastVisit(a).localeCompare(lastVisit(b)),status:(a,b)=>a.status.localeCompare(b.status)};
+  return r.sort(by[F.sort]);
+}
+
+/* ---------- map (Google when a key is saved, OpenStreetMap otherwise) ---------- */
+let M=null;
+const CENTER=[36.7538,3.0588];
+const load=(src)=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.append(s)});
+function googleMap(){
+  return new Promise((ok,no)=>{
+    window.gmReady=()=>{
+      const g=google.maps,map=new g.Map($('#map'),{center:{lat:CENTER[0],lng:CENTER[1]},zoom:12,streetViewControl:false,fullscreenControl:false,mapTypeControl:false});
+      let items=[];const P=p=>({lat:p[0],lng:p[1]});
+      map.addListener('click',e=>mapClick(e.latLng.lat(),e.latLng.lng()));
+      ok({google:true,
+        clear(){items.forEach(i=>i.setMap(null));items=[]},
+        pin(p,color,label,title,fn,ring){const m=new g.Marker({map,position:P(p),title,label:label?{text:label,color:'#fff',fontWeight:'700',fontSize:'11px'}:undefined,
+          icon:{path:g.SymbolPath.CIRCLE,scale:ring?15:11,fillColor:color,fillOpacity:1,strokeColor:ring?'#000':'#fff',strokeWeight:ring?4:2}});if(fn)m.addListener('click',fn);items.push(m)},
+        poly(pts,color){items.push(new g.Polygon({map,paths:pts.map(P),strokeColor:color,fillColor:color,fillOpacity:.14,strokeWeight:2,clickable:false}))},
+        line(pts,color){items.push(new g.Polyline({map,path:pts.map(P),strokeColor:color,strokeWeight:3,clickable:false}))},
+        go(p,z=16){map.setCenter(P(p));map.setZoom(z)}
+      });
+    };
+    window.gm_authFailure=()=>alert('Google rejected the map key. Check it in the Data tab: the key, billing, and the allowed website address.');
+    load('https://maps.googleapis.com/maps/api/js?loading=async&callback=gmReady&key='+encodeURIComponent(settings.gkey)).catch(no);
+  });
+}
+async function osmMap(){
+  const css=document.createElement('link');css.rel='stylesheet';css.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';document.head.append(css);
+  await load('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js');
+  const map=L.map('map').setView(CENTER,12);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+  const layer=L.layerGroup().addTo(map);
+  map.on('click',e=>mapClick(e.latlng.lat,e.latlng.lng));
+  return{
+    clear(){layer.clearLayers()},
+    pin(p,color,label,title,fn,ring){const s=ring?30:24;const icon=L.divIcon({className:'',iconSize:[s,s],html:`<div style="width:${s}px;height:${s}px;border-radius:50%;background:${color};border:${ring?'4px solid #000':'2px solid #fff'};color:#fff;font:700 11px sans-serif;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px #0006">${esc(label)}</div>`});
+      const m=L.marker(p,{icon,title}).addTo(layer);if(fn)m.on('click',fn)},
+    poly(pts,color){L.polygon(pts,{color,weight:2,fillOpacity:.14,interactive:false}).addTo(layer)},
+    line(pts,color){L.polyline(pts,{color,weight:3,interactive:false}).addTo(layer)},
+    go(p,z=16){map.setView(p,z)}
+  };
+}
+function drawMap(){
+  if(!M)return;M.clear();
+  db.zones.forEach(z=>M.poly(z.points,z.color));
+  if(mode==='zone'){draft.forEach(p=>M.pin(p,'#000','','corner'));if(draft.length>1)M.line(draft,'#000')}
+  db.starts.forEach(s=>M.pin([s.lat,s.lng],'#2E1A12','★',s.name));
+  if(plan){const st=get('starts',plan.startId);const pts=plan.stops.map(id=>get('stores',id)).map(s=>[s.lat,s.lng]);
+    M.line(st?[[st.lat,st.lng],...pts]:pts,'#52070C');
+    plan.stops.forEach((id,i)=>{const s=get('stores',id);M.pin([s.lat,s.lng],STATUS[s.status][1],String(i+1),s.name)});return}
+  filtered().forEach(s=>{const n=F.box?s.boxes[F.box]||0:sum(s.boxes);
+    M.pin([s.lat,s.lng],STATUS[s.status][1],n?String(n):'',s.name,()=>{if(mode==='select'){toggle(s.id)}else open_('store',s.id)},selected.has(s.id))});
+}
+function mapClick(lat,lng){
+  if(mode==='zone'){draft.push([lat,lng]);bar();drawMap()}
+  else if(mode==='store'){setMode(null);storeForm(null,lat,lng)}
+  else if(mode==='start'){setMode(null);const name=prompt('Name of this starting point (workshop, shop…)');if(name){db.starts.push({id:uid(),name,lat,lng});save();render()}}
+  else if(mode==='move'){const s=get('stores',view.id);s.lat=lat;s.lng=lng;setMode(null);save();render()}
+}
+function setMode(m){mode=m;draft=[];bar();drawMap()}
+function bar(){
+  const b=$('#bar'),t={store:'Tap the map where the store is',start:'Tap the map where drivers start',move:'Tap the new position',zone:`Tap the corners of the zone (${draft.length})`,select:`Tap pins to select (${selected.size})`}[mode];
+  b.style.display=t?'flex':'none';if(!t)return;
+  b.innerHTML=`<span>${t}</span>${mode==='zone'?'<button data-a="undo">Undo</button><button class="p" data-a="zoneDone">Finish</button>':''}<button data-a="cancel">${mode==='select'?'Done':'Cancel'}</button>`;
+}
+function toggle(id){selected.has(id)?selected.delete(id):selected.add(id);bar();render()}
+
+/* ---------- screens ---------- */
+function open_(type,id){view={type,id};tab={store:'stores',driver:'drivers',zone:'zones',route:'routes'}[type];plan=null;render();
+  if(type==='store'&&M){const s=get('stores',id);M.go([s.lat,s.lng])}
+  if(type==='zone'&&M)M.go(get('zones',id).points[0],13);$('#panel').scrollTop=0}
+const TABS={stores:'Stores',zones:'Zones',drivers:'Drivers',routes:'Routes',boxes:'Boxes',data:'Data'};
+function render(){
+  $('#nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button class="${k===tab?'on':''}" data-a="tab" data-id="${k}">${v}</button>`).join('');
+  if(view&&!get({store:'stores',driver:'drivers',zone:'zones',route:'routes'}[view.type],view.id))view=null;
+  $('#panel').innerHTML=plan?planView():view?{store:storeView,driver:driverView,zone:zoneView,route:routeView}[view.type](view.id):{stores:storesView,zones:zonesView,drivers:driversView,routes:routesView,boxes:boxesView,data:dataView}[tab]();
+  drawMap();
+}
+const storeCard=(s,pick)=>`<div class="card">${pick?`<input type="checkbox" aria-label="Select" data-a="pick" data-id="${s.id}"${selected.has(s.id)?' checked':''}>`:''}<div class="g" data-a="store" data-id="${s.id}"><span class="dot" style="background:${STATUS[s.status][1]}"></span><b>${esc(s.name)}</b><div class="muted">${STATUS[s.status][0]} · ${esc(qtyText(s.boxes))}<br>${esc(zoneOf(s)?.name||'No zone')} · ${esc(driverOf(s)?.name||'No driver')}${owed(s)?` · owes ${money(owed(s))}`:''}</div></div></div>`;
+const back=`<div class="row"><button data-a="back">← Back</button></div>`;
+const backupWarn=()=>db.stores.length&&db.lastBackup!==today()?`<div class="warn">No backup today. <button data-a="backup">Download backup</button></div>`:'';
+
+function storeList(){
+  const r=filtered();
+  return`<div class="row"><span class="muted">${r.length} of ${db.stores.length} stores</span><button data-a="selAll">Select all shown</button><button data-a="selMode">Select on map</button></div>
+  ${selected.size?`<div class="row"><b>${selected.size} selected</b><button class="p" data-a="planRoute">Plan route</button><button data-a="assign">Assign driver</button><button data-a="selClear">Clear</button></div>`:''}
+  ${r.map(s=>storeCard(s,true)).join('')||'<p class="muted">No stores to show. Press “Add store”, then tap the map.</p>'}`;
+}
+function storesView(){
+  return`${backupWarn()}<div class="row"><button class="p" data-a="addStore">+ Add store</button><button data-a="here">Add at my location</button>${M?.google?'<button data-a="find">Find on Google</button>':''}</div>
+  <div class="row"><input type="text" data-f="q" placeholder="Filter by name, contact, note" value="${esc(F.q)}"></div>
+  <div class="row"><select data-f="status">${statusOpts(F.status,'All statuses')}</select><select data-f="box">${opts(named('boxTypes'),F.box,'Any box')}</select><input type="number" min="0" data-f="min" placeholder="Min boxes" value="${esc(F.min)}" style="width:100px"></div>
+  <div class="row"><select data-f="zone">${opts(named('zones'),F.zone,'All zones')}</select><select data-f="driver">${opts(named('drivers'),F.driver,'All drivers')}</select><select data-f="sort">${opts([['name','Sort: name'],['boxes','Sort: most boxes'],['owed','Sort: most owed'],['visit','Sort: oldest visit'],['status','Sort: status']],F.sort)}</select></div>
+  <div id="list">${storeList()}</div>`;
+}
+function storeView(id){
+  const s=get('stores',id),z=zoneOf(s),d=driverOf(s);
+  const hist=[...s.visits.map(v=>({date:v.date,html:`<b>Visit</b> · ${STATUS[v.status][0]}${v.driverId?' · '+esc(get('drivers',v.driverId)?.name||''):''}<div>${esc(v.note)}</div>${v.next?`<div class="muted">Go back: ${esc(v.next)}</div>`:''}`,k:'visits',id:v.id})),
+    ...s.deliveries.map(x=>({date:x.date,html:`<b>${x.result==='delivered'?'Delivered':'Not delivered'}</b> · ${esc(get('drivers',x.driverId)?.name||'No driver')}${x.result==='delivered'?`<div>${esc(qtyText(x.boxes))}</div><div class="muted">${money(x.amount)}, paid ${money(x.paid)}${x.returns?`, returned ${x.returns} box(es)`:''}</div>`:''}`,k:'deliveries',id:x.id}))].sort((a,b)=>b.date.localeCompare(a.date));
+  return`${back}<h2><span class="dot" style="background:${STATUS[s.status][1]}"></span>${esc(s.name)}</h2>
+  <p>${esc(s.contact||'No contact')}${s.phone?` · <a href="tel:${esc(s.phone)}">${esc(s.phone)}</a>`:''}<br>${STATUS[s.status][0]}<br>${esc(qtyText(s.boxes))} (${money(valueOf(s.boxes))})<br>Zone: ${z?`<a href="#" data-a="zone" data-id="${z.id}">${esc(z.name)}</a>`:'none'} · Driver: ${d?`<a href="#" data-a="driver" data-id="${d.id}">${esc(d.name)}</a>`:'none'}<br><b>Owes ${money(owed(s))}</b></p>
+  ${s.notes?`<p class="muted">${esc(s.notes)}</p>`:''}
+  <div class="row"><button class="p" data-a="visit" data-id="${id}">+ Visit</button><button class="p" data-a="deliver" data-id="${id}">+ Delivery</button><button data-a="editStore" data-id="${id}">Edit</button></div>
+  <div class="row"><button data-a="move">Move pin</button><a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}" target="_blank" rel="noopener"><button>Directions</button></a><button class="d" data-a="delStore" data-id="${id}">Delete</button></div>
+  <h3>History</h3>${hist.map(h=>`<div class="card"><div style="flex:1"><div class="muted">${h.date}</div>${h.html}</div><button class="d" aria-label="Delete entry" data-a="delEntry" data-id="${h.id}" data-k="${h.k}">×</button></div>`).join('')||'<p class="muted">Nothing yet.</p>'}`;
+}
+function zonesView(){
+  return`<div class="row"><button class="p" data-a="addZone">+ Draw zone</button></div>${db.zones.map(z=>{const ss=db.stores.filter(s=>zoneOf(s)===z);return`<div class="card"><div class="g" data-a="zone" data-id="${z.id}"><span class="dot" style="background:${z.color}"></span><b>${esc(z.name)}</b><div class="muted">${esc(get('drivers',z.driverId)?.name||'No driver')} · ${ss.length} stores · ${ss.reduce((a,s)=>a+sum(s.boxes),0)} boxes</div></div></div>`}).join('')||'<p class="muted">No zones yet.</p>'}`;
+}
+function zoneView(id){
+  const z=get('zones',id),ss=db.stores.filter(s=>zoneOf(s)===z),d=get('drivers',z.driverId);
+  return`${back}<h2><span class="dot" style="background:${z.color}"></span>${esc(z.name)}</h2><p>Driver: ${d?`<a href="#" data-a="driver" data-id="${d.id}">${esc(d.name)}</a>`:'none'}</p>
+  <div class="row"><button data-a="editZone" data-id="${id}">Edit</button><button data-a="selZone" data-id="${id}">Select its stores</button><button class="d" data-a="delZone" data-id="${id}">Delete</button></div>
+  <h3>Wanted in this zone</h3>${totals(ss)}<h3>Stores (${ss.length})</h3>${ss.map(s=>storeCard(s)).join('')}`;
+}
+function driverStats(id){
+  let assigned=0,done=0;
+  db.routes.filter(r=>r.driverId===id).forEach(r=>r.stops.forEach(s=>{assigned++;if(s.done==='delivered')done++}));
+  const dl=db.stores.flatMap(s=>s.deliveries.filter(x=>x.driverId===id&&x.result==='delivered').map(x=>({...x,store:s})));
+  return{assigned,done,rate:assigned?Math.round(done/assigned*100)+'%':'—',dl};
+}
+function driversView(){
+  return`<div class="row"><button class="p" data-a="editDriver">+ Add driver</button></div>${db.drivers.map(d=>{const t=driverStats(d.id);return`<div class="card"><div class="g" data-a="driver" data-id="${d.id}"><b>${esc(d.name)}</b><div class="muted">${esc(d.phone)} · ${db.stores.filter(s=>driverOf(s)===d).length} stores · delivery rate ${t.rate}</div></div></div>`}).join('')||'<p class="muted">No drivers yet.</p>'}`;
+}
+function driverView(id){
+  const d=get('drivers',id),t=driverStats(id),ss=db.stores.filter(s=>driverOf(s)===d);
+  const boxes={};t.dl.forEach(x=>Object.entries(x.boxes).forEach(([k,q])=>boxes[k]=(boxes[k]||0)+q));
+  const said=db.stores.flatMap(s=>s.visits.filter(v=>v.driverId===id).map(v=>({...v,store:s}))).sort((a,b)=>b.date.localeCompare(a.date));
+  return`${back}<h2>${esc(d.name)}</h2><p>${d.phone?`<a href="tel:${esc(d.phone)}">${esc(d.phone)}</a><br>`:''}${esc(d.notes)}</p>
+  <div class="row"><button data-a="editDriver" data-id="${id}">Edit</button><button class="d" data-a="delDriver" data-id="${id}">Delete</button></div>
+  <div class="stats"><div><b>${t.rate}</b>rate</div><div><b>${t.done}/${t.assigned}</b>route stops</div><div><b>${sum(boxes)}</b>boxes delivered</div></div>
+  <p class="muted">Rate = delivered stops ÷ stops assigned in saved routes. Delivered: ${esc(qtyText(boxes))}.</p>
+  <h3>Stores (${ss.length})</h3>${ss.map(s=>storeCard(s)).join('')}
+  <h3>What stores said</h3>${said.map(v=>`<div class="card"><div class="g" data-a="store" data-id="${v.store.id}"><div class="muted">${v.date} · ${STATUS[v.status][0]}</div><b>${esc(v.store.name)}</b><div>${esc(v.note)}</div></div></div>`).join('')||'<p class="muted">No visits yet.</p>'}
+  <h3>Deliveries</h3>${t.dl.sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<div class="card"><div class="g" data-a="store" data-id="${x.store.id}"><div class="muted">${x.date}</div><b>${esc(x.store.name)}</b><div>${esc(qtyText(x.boxes))}</div></div></div>`).join('')||'<p class="muted">No deliveries yet.</p>'}
+  <h3>Routes</h3>${db.routes.filter(r=>r.driverId===id).map(routeCard).reverse().join('')||'<p class="muted">No routes yet.</p>'}`;
+}
+
+/* ---------- routes ---------- */
+const dist=(a,b)=>Math.hypot(a.lat-b.lat,(a.lng-b.lng)*Math.cos(a.lat*Math.PI/180));
+function order(ids,start){
+  const left=ids.map(id=>get('stores',id)),out=[];let at=start||left[0];
+  while(left.length){let best=0;left.forEach((s,i)=>{if(dist(at,s)<dist(at,left[best]))best=i});at=left.splice(best,1)[0];out.push(at.id)}
+  return out;
+}
+function links(route,per){
+  const st=get('starts',route.startId),pts=route.stops.map(x=>get('stores',x.storeId)).filter(Boolean).map(s=>`${s.lat},${s.lng}`);
+  let origin=st?`${st.lat},${st.lng}`:'';const out=[];
+  for(let i=0;i<pts.length;i+=per){const c=pts.slice(i,i+per),dest=c.pop();
+    const p=new URLSearchParams({api:'1',destination:dest,travelmode:'driving'});if(origin)p.set('origin',origin);if(c.length)p.set('waypoints',c.join('|'));
+    out.push({url:'https://www.google.com/maps/dir/?'+p,from:i+1,to:Math.min(i+per,pts.length)});origin=dest}
+  return out;
+}
+function planView(){
+  return`${back}<h2>Plan route</h2>
+  <div class="row"><select data-p="driverId">${opts(named('drivers'),plan.driverId,'Choose driver')}</select><select data-p="startId">${opts(named('starts'),plan.startId,'Start: driver’s position')}</select></div>
+  <div class="row"><input type="date" data-p="date" value="${plan.date}"><button data-a="addStart">+ Starting point</button><button data-a="reorder">Sort by nearest</button></div>
+  <p class="muted">The order uses straight-line distance, so check it against the real roads.</p>
+  ${plan.stops.map((id,i)=>{const s=get('stores',id);return`<div class="card"><b>${i+1}</b><div class="g">${esc(s.name)}<div class="muted">${esc(qtyText(s.boxes))}</div></div><button aria-label="Up" data-a="up" data-id="${i}">↑</button><button aria-label="Down" data-a="down" data-id="${i}">↓</button><button class="d" aria-label="Remove" data-a="unstop" data-id="${i}">×</button></div>`}).join('')}
+  <h3>To load</h3>${totals(plan.stops.map(id=>get('stores',id)))}
+  <button class="p" data-a="saveRoute">Save route</button>`;
+}
+const routeCard=r=>`<div class="card"><div class="g" data-a="route" data-id="${r.id}"><b>${r.date} · ${esc(get('drivers',r.driverId)?.name||'No driver')}</b><div class="muted">${r.stops.filter(s=>s.done==='delivered').length}/${r.stops.length} delivered</div></div></div>`;
+function routesView(){
+  return`<p class="muted">To make a route, select stores in the Stores tab, then press “Plan route”.</p>${[...db.routes].sort((a,b)=>b.date.localeCompare(a.date)).map(routeCard).join('')}
+  <h3>Starting points</h3><div class="row"><button data-a="addStart">+ Add starting point</button></div>${db.starts.map(s=>`<div class="card"><div class="g">★ ${esc(s.name)}</div><button class="d" data-a="delStart" data-id="${s.id}">×</button></div>`).join('')}`;
+}
+function routeView(id){
+  const r=get('routes',id),d=get('drivers',r.driverId);
+  const block=(per,title)=>`<h3>${title}</h3>${links(r,per).map(l=>`<div class="row"><a href="${esc(l.url)}" target="_blank" rel="noopener"><button class="p">Open stops ${l.from}–${l.to}</button></a><button data-a="copy" data-id="${esc(l.url)}">Copy link</button></div>`).join('')}`;
+  return`${back}<h2>${r.date} · ${esc(d?.name||'No driver')}</h2>
+  ${block(10,'Computer or Google Maps app')}<details><summary>Phone browser (shorter links)</summary>${block(4,'Phone browser')}</details>
+  <h3>Stops</h3>${r.stops.map((x,i)=>{const s=get('stores',x.storeId);if(!s)return'';return`<div class="card"><b>${i+1}</b><div class="g" data-a="store" data-id="${s.id}">${esc(s.name)}<div class="muted">${esc(qtyText(s.boxes))}${x.done?` · ${x.done==='delivered'?'✅ delivered':'❌ not delivered'}`:''}</div></div>${x.done?'':`<button data-a="stopOk" data-id="${i}">Delivered</button><button data-a="stopNo" data-id="${i}">Missed</button>`}</div>`}).join('')}
+  <button class="d" data-a="delRoute" data-id="${id}">Delete route</button>`;
+}
+function boxesView(){
+  return`<div class="row"><button class="p" data-a="editBox">+ Add box type</button></div>${db.boxTypes.map(b=>`<div class="card"><div class="g" data-a="editBox" data-id="${b.id}"><b>${esc(b.name)}</b><div class="muted">${b.cookies} cookies · ${money(b.price)}</div></div><button class="d" aria-label="Delete" data-a="delBox" data-id="${b.id}">×</button></div>`).join('')}
+  <h3>Wanted by stores marked “Ordering” or “Wants to test”</h3>${totals(db.stores.filter(s=>s.status==='ordering'||s.status==='test'))}`;
+}
+function dataView(){
+  return`<h2>Backup</h2><p class="muted">Last backup: ${db.lastBackup||'never'}. Your data lives only in this browser, so download a backup every day.</p>
+  <div class="row"><button class="p" data-a="backup">Download backup</button><button data-a="restore">Restore from file</button></div><input type="file" id="file" accept=".json,application/json" hidden>
+  <h2>Google Maps</h2><p class="muted">${M?.google?'Using Google Maps.':'Using the free OpenStreetMap until you add a Google key.'} The key stays in this browser and is not in the backup.</p>
+  <label>API key<br><input type="password" id="gkey" value="${esc(settings.gkey)}" style="width:100%"></label>
+  <label>Google searches allowed per day<br><input type="number" id="glimit" min="0" value="${settings.searchLimit}"></label>
+  <p class="muted">Used today: ${settings.searchDay===today()?settings.searches:0}</p><button data-a="saveKey">Save and reload</button>`;
+}
+
+/* ---------- forms ---------- */
+function form(title,body,onSave){
+  const d=$('#dlg');
+  d.innerHTML=`<form method="dialog"><h2>${esc(title)}</h2>${body}<div class="row"><button class="p" value="ok">Save</button><button value="no" formnovalidate>Cancel</button></div></form>`;
+  d.onclose=()=>{if(d.returnValue==='ok'){onSave(Object.fromEntries(new FormData(d.firstChild)));save();render()}};
+  d.returnValue='';d.showModal();
+}
+const field=(l,n,v='',type='text',extra='')=>`<label>${l}<input name="${n}" type="${type}" value="${esc(v)}" ${extra}></label>`;
+const pickf=(l,n,h)=>`<label>${l}<select name="${n}">${h}</select></label>`;
+const area=(l,n,v='')=>`<label>${l}<textarea name="${n}" rows="3">${esc(v)}</textarea></label>`;
+const boxFields=b=>db.boxTypes.map(t=>field(esc(t.name)+' (quantity)','box_'+t.id,b?.[t.id]||0,'number','min="0" step="1"')).join('')||'<p class="muted">Add box types in the Boxes tab to set quantities.</p>';
+const boxesFrom=f=>Object.fromEntries(db.boxTypes.map(t=>[t.id,Math.floor(num(f['box_'+t.id]))]).filter(([,q])=>q));
+function storeForm(id,lat,lng){
+  const s=id?get('stores',id):null;
+  form(s?'Edit store':'New store',field('Name','name',s?.name,'text','required')+field('Contact person','contact',s?.contact)+field('Phone','phone',s?.phone,'tel')+pickf('Status','status',statusOpts(s?.status||'new'))+boxFields(s?.boxes)
+    +pickf('Zone','zoneId',opts(named('zones'),s?.zoneId,'Automatic (from the map)'))+pickf('Driver','driverId',opts(named('drivers'),s?.driverId,'Same as the zone'))+area('Notes','notes',s?.notes),f=>{
+    const o=s||{id:uid(),lat,lng,visits:[],deliveries:[]};
+    Object.assign(o,{name:f.name.trim(),contact:f.contact,phone:f.phone,status:f.status,zoneId:f.zoneId,driverId:f.driverId,notes:f.notes,boxes:boxesFrom(f)});
+    if(!s){db.stores.push(o);view={type:'store',id:o.id};tab='stores'}
+  });
+}
+function deliveryForm(s,driverId,date,after){
+  const value=valueOf(s.boxes);
+  form('Delivery to '+s.name,field('Date','date',date,'date','required')+pickf('Driver','driverId',opts(named('drivers'),driverId,'No driver'))+boxFields(s.boxes)
+    +field('Amount due (DA), empty = box prices','amount','','number','min="0" step="any" placeholder="'+value+'"')+field('Paid now (DA)','paid',0,'number','min="0" step="any"')+field('Unsold boxes returned','returns',0,'number','min="0"'),f=>{
+    const boxes=boxesFrom(f);
+    s.deliveries.push({id:uid(),date:f.date,driverId:f.driverId,result:'delivered',boxes,amount:f.amount===''?valueOf(boxes):num(f.amount),paid:num(f.paid),returns:num(f.returns)});
+    after&&after();
+  });
+}
+
+/* ---------- actions ---------- */
+const A={
+  tab(id){tab=id;view=null;plan=null;render()},
+  back(){view=null;plan=null;render()},
+  store:id=>open_('store',id),driver:id=>open_('driver',id),zone:id=>open_('zone',id),route:id=>open_('route',id),
+  addStore(){setMode('store')},move(){setMode('move')},addZone(){setMode('zone')},addStart(){setMode('start')},selMode(){setMode('select')},
+  cancel(){setMode(null)},undo(){draft.pop();bar();drawMap()},
+  zoneDone(){if(draft.length<3)return alert('A zone needs at least 3 corners.');const pts=draft;setMode(null);
+    form('New zone',field('Name','name','Zone '+String.fromCharCode(65+db.zones.length%26),'text','required')+pickf('Driver','driverId',opts(named('drivers'),'','No driver yet')),f=>db.zones.push({id:uid(),name:f.name,driverId:f.driverId,points:pts,color:ZCOL[db.zones.length%ZCOL.length]}))},
+  editZone(id){const z=get('zones',id);form('Edit zone',field('Name','name',z.name,'text','required')+pickf('Driver','driverId',opts(named('drivers'),z.driverId,'No driver')),f=>Object.assign(z,{name:f.name,driverId:f.driverId}))},
+  here(){if(!navigator.geolocation)return alert('This browser cannot give a location.');navigator.geolocation.getCurrentPosition(p=>{M?.go([p.coords.latitude,p.coords.longitude]);storeForm(null,p.coords.latitude,p.coords.longitude)},()=>alert('Location not available. Use “Add store” and tap the map.'),{enableHighAccuracy:true})},
+  async find(){
+    if(settings.searchDay!==today()){settings.searchDay=today();settings.searches=0}
+    if(settings.searches>=settings.searchLimit)return alert('Daily Google search limit reached.');
+    const q=prompt('Search Google for a place or address');if(!q)return;
+    settings.searches++;saveSet();
+    try{const{Place}=await google.maps.importLibrary('places');
+      const{places}=await Place.searchByText({textQuery:q,fields:['location','displayName'],maxResultCount:5,region:'dz'});
+      if(!places.length)return alert('Nothing found.');
+      $('#results').innerHTML=places.map(p=>`<div data-a="goto" data-id="${p.location.lat()},${p.location.lng()}">${esc(p.displayName)}<div class="muted">Google result: tap to move there, then add your own pin</div></div>`).join('');
+      $('#results').style.display='block';
+    }catch(e){alert('Google search failed. Check that “Places API (New)” is enabled for your key.')}
+  },
+  goto(id){M.go(id.split(',').map(Number),18)},
+  editStore:id=>storeForm(id),
+  delStore(id){if(!confirm('Delete this store and its history?'))return;db.stores=db.stores.filter(s=>s.id!==id);db.routes.forEach(r=>r.stops=r.stops.filter(s=>s.storeId!==id));selected.delete(id);view=null;save();render()},
+  visit(id){const s=get('stores',id);form('Visit to '+s.name,field('Date','date',today(),'date','required')+pickf('Who went','driverId',opts(named('drivers'),driverOf(s)?.id,'Me'))+pickf('What they decided','status',statusOpts(s.status))+area('What they said','note')+field('Go back on','next','','date'),f=>{s.visits.push({id:uid(),date:f.date,driverId:f.driverId,status:f.status,note:f.note,next:f.next});s.status=f.status})},
+  deliver(id){const s=get('stores',id);deliveryForm(s,driverOf(s)?.id,today())},
+  delEntry(id,el){if(!confirm('Delete this entry?'))return;const s=get('stores',view.id),k=el.dataset.k;s[k]=s[k].filter(x=>x.id!==id);save();render()},
+  editDriver(id){const d=id?get('drivers',id):null;form(d?'Edit driver':'New driver',field('Name','name',d?.name,'text','required')+field('Phone','phone',d?.phone,'tel')+area('Notes','notes',d?.notes),f=>{if(d)Object.assign(d,f);else db.drivers.push({id:uid(),...f})})},
+  delDriver(id){if(!confirm('Delete this driver? Past deliveries stay in the store history.'))return;db.drivers=db.drivers.filter(d=>d.id!==id);[...db.stores,...db.zones,...db.routes].forEach(x=>{if(x.driverId===id)x.driverId=''});view=null;save();render()},
+  delZone(id){if(!confirm('Delete this zone? Its stores are kept.'))return;db.zones=db.zones.filter(z=>z.id!==id);db.stores.forEach(s=>{if(s.zoneId===id)s.zoneId=''});view=null;save();render()},
+  editBox(id){const b=id?get('boxTypes',id):null;form(b?'Edit box':'New box type',field('Name','name',b?.name,'text','required')+field('Cookies per box','cookies',b?.cookies||'','number','min="1" required')+field('Price per box (DA)','price',b?.price??'','number','min="0" step="any" required'),f=>{const o={name:f.name,cookies:num(f.cookies),price:num(f.price)};if(b)Object.assign(b,o);else db.boxTypes.push({id:uid(),...o})})},
+  delBox(id){if(db.stores.some(s=>s.boxes[id]||s.deliveries.some(d=>d.boxes?.[id])))return alert('Stores or past deliveries use this box, so it cannot be deleted. You can rename it.');db.boxTypes=db.boxTypes.filter(b=>b.id!==id);save();render()},
+  pick:id=>toggle(id),
+  selAll(){filtered().forEach(s=>selected.add(s.id));render()},selClear(){selected.clear();render()},
+  selZone(id){selected=new Set(db.stores.filter(s=>zoneOf(s)?.id===id).map(s=>s.id));view=null;tab='stores';render()},
+  assign(){form(`Assign ${selected.size} stores`,pickf('Driver','driverId',opts(named('drivers'),'','Same as the zone')),f=>selected.forEach(id=>get('stores',id).driverId=f.driverId))},
+  planRoute(){const first=get('stores',[...selected][0]),start=db.starts[0];mode=null;bar();plan={driverId:driverOf(first)?.id||'',startId:start?.id||'',date:today(),stops:order([...selected],start)};view=null;tab='routes';render()},
+  reorder(){plan.stops=order(plan.stops,get('starts',plan.startId));render()},
+  up(i){i=+i;if(i){[plan.stops[i-1],plan.stops[i]]=[plan.stops[i],plan.stops[i-1]];render()}},
+  down(i){i=+i;if(i<plan.stops.length-1){[plan.stops[i+1],plan.stops[i]]=[plan.stops[i],plan.stops[i+1]];render()}},
+  unstop(i){plan.stops.splice(+i,1);if(!plan.stops.length)plan=null;render()},
+  saveRoute(){if(!plan.driverId)return alert('Choose a driver first.');const r={id:uid(),driverId:plan.driverId,startId:plan.startId,date:plan.date||today(),stops:plan.stops.map(storeId=>({storeId,done:null}))};db.routes.push(r);plan=null;selected.clear();save();open_('route',r.id)},
+  stopOk(i){const r=get('routes',view.id),x=r.stops[i];deliveryForm(get('stores',x.storeId),r.driverId,r.date,()=>x.done='delivered')},
+  stopNo(i){const r=get('routes',view.id),x=r.stops[i];x.done='failed';get('stores',x.storeId).deliveries.push({id:uid(),date:r.date,driverId:r.driverId,result:'failed',boxes:{},amount:0,paid:0,returns:0});save();render()},
+  delRoute(id){if(!confirm('Delete this route? It will no longer count in the delivery rate.'))return;db.routes=db.routes.filter(r=>r.id!==id);view=null;save();render()},
+  delStart(id){db.starts=db.starts.filter(s=>s.id!==id);save();render()},
+  copy(url){navigator.clipboard?.writeText(url).then(()=>alert('Link copied.'),()=>prompt('Copy this link',url))},
+  backup(){db.lastBackup=today();save();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,1)],{type:'application/json'}));a.download=`myzina-backup-${today()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);render()},
+  restore(){const i=$('#file');i.onchange=async()=>{try{const d=JSON.parse(await i.files[0].text());
+      const lists=['stores','boxTypes','zones','drivers','starts','routes'];
+      // ids are placed in HTML attributes, so only accept the characters this app generates
+      const safe=o=>Object.entries(o||{}).every(([k,v])=>(!/^(id|.*Id)$/.test(k)||/^[a-z0-9]*$/i.test(v||''))&&(!v||typeof v!=='object'||safe(v)));
+      if(d.v!==1||!lists.every(k=>Array.isArray(d[k]))||!safe(d))throw 0;
+      if(!confirm('Replace everything here with the backup file?'))return;db=Object.assign(blank(),d);selected.clear();view=null;plan=null;save();render()}catch(e){alert('This is not a valid MyZina backup file.')}};i.value='';i.click()},
+  saveKey(){settings.gkey=$('#gkey').value.trim();settings.searchLimit=num($('#glimit').value);saveSet();location.reload()}
+};
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-a]');
+  if(el){if(el.tagName==='A')e.preventDefault();A[el.dataset.a](el.dataset.id,el)}
+  if(!e.target.closest('#global')&&el?.dataset.a!=='find')$('#results').style.display='none';
+});
+document.addEventListener('input',e=>{
+  const f=e.target.dataset.f,p=e.target.dataset.p;
+  if(f){F[f]=e.target.value;$('#list').innerHTML=storeList();drawMap()}
+  if(p){plan[p]=e.target.value;drawMap()}
+});
+$('#global').addEventListener('input',e=>{
+  const q=e.target.value.trim().toLowerCase(),out=$('#results');
+  if(!q){out.style.display='none';return}
+  const has=(...v)=>v.join(' ').toLowerCase().includes(q),hits=[];
+  db.stores.forEach(s=>{const v=s.visits.find(v=>has(v.note));if(has(s.name,s.contact,s.phone,s.notes,STATUS[s.status][0],zoneOf(s)?.name||'',driverOf(s)?.name||'')||v)hits.push(['store',s.id,s.name,'Store · '+(v?v.note:STATUS[s.status][0])])});
+  db.drivers.forEach(d=>has(d.name,d.phone,d.notes)&&hits.push(['driver',d.id,d.name,'Driver']));
+  db.zones.forEach(z=>has(z.name,get('drivers',z.driverId)?.name||'')&&hits.push(['zone',z.id,z.name,'Zone']));
+  out.innerHTML=hits.slice(0,30).map(h=>`<div data-a="${h[0]}" data-id="${h[1]}">${esc(h[2])}<div class="muted">${esc(h[3].slice(0,80))}</div></div>`).join('')||'<div>Nothing found</div>';
+  out.style.display='block';
+});
+
+render();
+(settings.gkey?googleMap():osmMap()).then(m=>{M=m;render();if(db.stores.length)M.go([db.stores[0].lat,db.stores[0].lng],12)})
+  .catch(()=>{$('#map').innerHTML='<p style="padding:20px">The map could not load. Check your internet connection and reload.</p>'});
+</script>
+</body>
+</html>
