@@ -207,7 +207,7 @@ function storeView(id){
   return`${back}<h2><span class="dot" style="background:${STATUS[s.status][1]}"></span>${esc(s.name)}</h2>
   <p>${esc(s.contact||'No contact')}${s.phone?` · <a href="tel:${esc(s.phone)}">${esc(s.phone)}</a>`:''}<br>${STATUS[s.status][0]}<br>${esc(qtyText(s.boxes))} (${money(valueOf(s.boxes))})<br>Zone: ${z?`<a href="#" data-a="zone" data-id="${z.id}">${esc(z.name)}</a>`:'none'} · Driver: ${d?`<a href="#" data-a="driver" data-id="${d.id}">${esc(d.name)}</a>`:'none'}<br><b>Owes ${money(owed(s))}</b></p>
   ${s.notes?`<p class="muted">${esc(s.notes)}</p>`:''}
-  <div class="row"><button class="p" data-a="visit" data-id="${id}">+ Visit</button><button class="p" data-a="deliver" data-id="${id}">+ Delivery</button><button data-a="editStore" data-id="${id}">Edit</button></div>
+  <div class="row"><button class="p" data-a="visit" data-id="${id}">+ Visit</button><button class="p" data-a="planOne" data-id="${id}">Plan delivery</button><button data-a="deliver" data-id="${id}">Record delivery</button><button data-a="editStore" data-id="${id}">Edit</button></div>
   <div class="row"><button data-a="move">Move pin</button><a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}" target="_blank" rel="noopener"><button>Directions</button></a><button class="d" data-a="delStore" data-id="${id}">Delete</button></div>
   <h3>History</h3>${hist.map(h=>`<div class="card"><div style="flex:1"><div class="muted">${h.date}</div>${h.html}</div><button class="d" aria-label="Delete entry" data-a="delEntry" data-id="${h.id}" data-k="${h.k}">×</button></div>`).join('')||'<p class="muted">Nothing yet.</p>'}`;
 }
@@ -258,13 +258,15 @@ function links(route,per){
     out.push({url:'https://www.google.com/maps/dir/?'+p,from:i+1,to:Math.min(i+per,pts.length)});origin=dest}
   return out;
 }
+const planTotals=()=>totals(plan.stops.map(id=>({boxes:plan.boxes[id]})));
+const stopBoxes=x=>x.boxes||get('stores',x.storeId).boxes;
 function planView(){
   return`${back}<h2>Plan route</h2>
   <div class="row"><select data-p="driverId">${opts(named('drivers'),plan.driverId,'Choose driver')}</select><select data-p="startId">${opts(named('starts'),plan.startId,'Start: driver’s position')}</select></div>
   <div class="row"><input type="date" data-p="date" value="${plan.date}"><button data-a="addStart">+ Starting point</button><button data-a="reorder">Sort by nearest</button></div>
   <p class="muted">The order uses straight-line distance, so check it against the real roads.</p>
-  ${plan.stops.map((id,i)=>{const s=get('stores',id);return`<div class="card"><b>${i+1}</b><div class="g">${esc(s.name)}<div class="muted">${esc(qtyText(s.boxes))}</div></div><button aria-label="Up" data-a="up" data-id="${i}">↑</button><button aria-label="Down" data-a="down" data-id="${i}">↓</button><button class="d" aria-label="Remove" data-a="unstop" data-id="${i}">×</button></div>`}).join('')}
-  <h3>To load</h3>${totals(plan.stops.map(id=>get('stores',id)))}
+  ${plan.stops.map((id,i)=>{const s=get('stores',id);return`<div class="card"><b>${i+1}</b><div class="g" style="cursor:default">${esc(s.name)}<div class="row" style="margin:4px 0 0">${db.boxTypes.map(t=>`<label class="muted">${esc(t.name)} <input type="number" min="0" step="1" style="width:64px" data-s="${id}" data-b="${t.id}" value="${plan.boxes[id][t.id]||0}"></label>`).join('')||'<span class="muted">Add box types in the Boxes tab first.</span>'}</div></div><button aria-label="Up" data-a="up" data-id="${i}">↑</button><button aria-label="Down" data-a="down" data-id="${i}">↓</button><button class="d" aria-label="Remove" data-a="unstop" data-id="${i}">×</button></div>`}).join('')}
+  <h3>To load</h3><div id="load">${planTotals()}</div>
   <button class="p" data-a="saveRoute">Save route</button>`;
 }
 const routeCard=r=>`<div class="card"><div class="g" data-a="route" data-id="${r.id}"><b>${r.date} · ${esc(get('drivers',r.driverId)?.name||'No driver')}</b><div class="muted">${r.stops.filter(s=>s.done==='delivered').length}/${r.stops.length} delivered</div></div></div>`;
@@ -277,7 +279,8 @@ function routeView(id){
   const block=(per,title)=>`<h3>${title}</h3>${links(r,per).map(l=>`<div class="row"><a href="${esc(l.url)}" target="_blank" rel="noopener"><button class="p">Open stops ${l.from}–${l.to}</button></a><button data-a="copy" data-id="${esc(l.url)}">Copy link</button></div>`).join('')}`;
   return`${back}<h2>${r.date} · ${esc(d?.name||'No driver')}</h2>
   ${block(10,'Computer or Google Maps app')}<details><summary>Phone browser (shorter links)</summary>${block(4,'Phone browser')}</details>
-  <h3>Stops</h3>${r.stops.map((x,i)=>{const s=get('stores',x.storeId);if(!s)return'';return`<div class="card"><b>${i+1}</b><div class="g" data-a="store" data-id="${s.id}">${esc(s.name)}<div class="muted">${esc(qtyText(s.boxes))}${x.done?` · ${x.done==='delivered'?'✅ delivered':'❌ not delivered'}`:''}</div></div>${x.done?'':`<button data-a="stopOk" data-id="${i}">Delivered</button><button data-a="stopNo" data-id="${i}">Missed</button>`}</div>`}).join('')}
+  <h3>To load</h3>${totals(r.stops.filter(x=>get('stores',x.storeId)).map(x=>({boxes:stopBoxes(x)})))}
+  <h3>Stops</h3>${r.stops.map((x,i)=>{const s=get('stores',x.storeId);if(!s)return'';return`<div class="card"><b>${i+1}</b><div class="g" data-a="store" data-id="${s.id}">${esc(s.name)}<div class="muted">${esc(qtyText(stopBoxes(x)))}${x.done?` · ${x.done==='delivered'?'✅ delivered':'❌ not delivered'}`:''}</div></div>${x.done?'':`<button data-a="stopOk" data-id="${i}">Delivered</button><button data-a="stopNo" data-id="${i}">Missed</button>`}</div>`}).join('')}
   <button class="d" data-a="delRoute" data-id="${id}">Delete route</button>`;
 }
 function boxesView(){
@@ -314,9 +317,9 @@ function storeForm(id,lat,lng){
     if(!s){db.stores.push(o);view={type:'store',id:o.id};tab='stores'}
   });
 }
-function deliveryForm(s,driverId,date,after){
-  const value=valueOf(s.boxes);
-  form('Delivery to '+s.name,field('Date','date',date,'date','required')+pickf('Driver','driverId',opts(named('drivers'),driverId,'No driver'))+boxFields(s.boxes)
+function deliveryForm(s,driverId,date,after,planned=s.boxes){
+  const value=valueOf(planned);
+  form('Delivery to '+s.name,field('Date','date',date,'date','required')+pickf('Driver','driverId',opts(named('drivers'),driverId,'No driver'))+boxFields(planned)
     +field('Amount due (DA), empty = box prices','amount','','number','min="0" step="any" placeholder="'+value+'"')+field('Paid now (DA)','paid',0,'number','min="0" step="any"')+field('Unsold boxes returned','returns',0,'number','min="0"'),f=>{
     const boxes=boxesFrom(f);
     s.deliveries.push({id:uid(),date:f.date,driverId:f.driverId,result:'delivered',boxes,amount:f.amount===''?valueOf(boxes):num(f.amount),paid:num(f.paid),returns:num(f.returns)});
@@ -357,18 +360,19 @@ const A={
   delDriver(id){if(!confirm('Delete this driver? Past deliveries stay in the store history.'))return;db.drivers=db.drivers.filter(d=>d.id!==id);[...db.stores,...db.zones,...db.routes].forEach(x=>{if(x.driverId===id)x.driverId=''});view=null;save();render()},
   delZone(id){if(!confirm('Delete this zone? Its stores are kept.'))return;db.zones=db.zones.filter(z=>z.id!==id);db.stores.forEach(s=>{if(s.zoneId===id)s.zoneId=''});view=null;save();render()},
   editBox(id){const b=id?get('boxTypes',id):null;form(b?'Edit box':'New box type',field('Name','name',b?.name,'text','required')+field('Cookies per box','cookies',b?.cookies||'','number','min="1" required')+field('Price per box (DA)','price',b?.price??'','number','min="0" step="any" required'),f=>{const o={name:f.name,cookies:num(f.cookies),price:num(f.price)};if(b)Object.assign(b,o);else db.boxTypes.push({id:uid(),...o})})},
-  delBox(id){if(db.stores.some(s=>s.boxes[id]||s.deliveries.some(d=>d.boxes?.[id])))return alert('Stores or past deliveries use this box, so it cannot be deleted. You can rename it.');db.boxTypes=db.boxTypes.filter(b=>b.id!==id);save();render()},
+  delBox(id){if(db.stores.some(s=>s.boxes[id]||s.deliveries.some(d=>d.boxes?.[id]))||db.routes.some(r=>r.stops.some(x=>x.boxes?.[id])))return alert('Stores or past deliveries use this box, so it cannot be deleted. You can rename it.');db.boxTypes=db.boxTypes.filter(b=>b.id!==id);save();render()},
   pick:id=>toggle(id),
   selAll(){filtered().forEach(s=>selected.add(s.id));render()},selClear(){selected.clear();render()},
   selZone(id){selected=new Set(db.stores.filter(s=>zoneOf(s)?.id===id).map(s=>s.id));view=null;tab='stores';render()},
   assign(){form(`Assign ${selected.size} stores`,pickf('Driver','driverId',opts(named('drivers'),'','Same as the zone')),f=>selected.forEach(id=>get('stores',id).driverId=f.driverId))},
-  planRoute(){const first=get('stores',[...selected][0]),start=db.starts[0];mode=null;bar();plan={driverId:driverOf(first)?.id||'',startId:start?.id||'',date:today(),stops:order([...selected],start)};view=null;tab='routes';render()},
+  planRoute(){const first=get('stores',[...selected][0]),start=db.starts[0];mode=null;bar();plan={driverId:driverOf(first)?.id||'',startId:start?.id||'',date:today(),stops:order([...selected],start),boxes:Object.fromEntries([...selected].map(id=>[id,{...get('stores',id).boxes}]))};view=null;tab='routes';render()},
+  planOne(id){selected=new Set([id]);A.planRoute()},
   reorder(){plan.stops=order(plan.stops,get('starts',plan.startId));render()},
   up(i){i=+i;if(i){[plan.stops[i-1],plan.stops[i]]=[plan.stops[i],plan.stops[i-1]];render()}},
   down(i){i=+i;if(i<plan.stops.length-1){[plan.stops[i+1],plan.stops[i]]=[plan.stops[i],plan.stops[i+1]];render()}},
   unstop(i){plan.stops.splice(+i,1);if(!plan.stops.length)plan=null;render()},
-  saveRoute(){if(!plan.driverId)return alert('Choose a driver first.');const r={id:uid(),driverId:plan.driverId,startId:plan.startId,date:plan.date||today(),stops:plan.stops.map(storeId=>({storeId,done:null}))};db.routes.push(r);plan=null;selected.clear();save();open_('route',r.id)},
-  stopOk(i){const r=get('routes',view.id),x=r.stops[i];deliveryForm(get('stores',x.storeId),r.driverId,r.date,()=>x.done='delivered')},
+  saveRoute(){if(!plan.driverId)return alert('Choose a driver first.');const r={id:uid(),driverId:plan.driverId,startId:plan.startId,date:plan.date||today(),stops:plan.stops.map(storeId=>({storeId,done:null,boxes:plan.boxes[storeId]}))};db.routes.push(r);plan=null;selected.clear();save();open_('route',r.id)},
+  stopOk(i){const r=get('routes',view.id),x=r.stops[i];deliveryForm(get('stores',x.storeId),r.driverId,r.date,()=>x.done='delivered',stopBoxes(x))},
   stopNo(i){const r=get('routes',view.id),x=r.stops[i];x.done='failed';get('stores',x.storeId).deliveries.push({id:uid(),date:r.date,driverId:r.driverId,result:'failed',boxes:{},amount:0,paid:0,returns:0});save();render()},
   delRoute(id){if(!confirm('Delete this route? It will no longer count in the delivery rate.'))return;db.routes=db.routes.filter(r=>r.id!==id);view=null;save();render()},
   delStart(id){db.starts=db.starts.filter(s=>s.id!==id);save();render()},
@@ -391,6 +395,7 @@ document.addEventListener('input',e=>{
   const f=e.target.dataset.f,p=e.target.dataset.p;
   if(f){F[f]=e.target.value;$('#list').innerHTML=storeList();drawMap()}
   if(p){plan[p]=e.target.value;drawMap()}
+  if(e.target.dataset.s){const{s,b}=e.target.dataset,q=Math.floor(num(e.target.value));if(q)plan.boxes[s][b]=q;else delete plan.boxes[s][b];$('#load').innerHTML=planTotals()}
 });
 $('#global').addEventListener('input',e=>{
   const q=e.target.value.trim().toLowerCase(),out=$('#results');
