@@ -47,6 +47,8 @@ dialog label input,dialog label select,dialog label textarea{display:block;width
 body.wide aside{width:100%;height:100%}body.wide #mapwrap{display:none}body.mapx aside{display:none}body.mapx #mapwrap{height:100%}
 #sheet{display:none}.ph{position:relative;display:inline-block}.ph img{max-width:100%;max-height:260px;border-radius:8px;display:block}.ph b{position:absolute;top:6px;left:6px;background:#52070C;color:#fff;border-radius:50%;width:36px;height:36px;display:grid;place-items:center;font-size:18px}
 @media print{body{display:block;height:auto;background:#fff}body>*{display:none!important}body>#sheet{display:block!important}.stop{break-inside:avoid;border-top:1px solid #999;padding:8px 0}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+header input,header button{color:var(--choc)}.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}.cal button{min-height:56px;padding:2px;font-size:11px;min-width:0}.cal button.sel{border:2px solid var(--orange)}.ok{color:#15803d}.bad{color:#b91c1c}.wait{color:#b45309}
+.steps{display:flex;gap:4px;margin:6px 0}.steps span{flex:1;text-align:center;padding:5px 2px;border-radius:6px;background:#eee4d6;font-size:12px}.steps .was{background:#15803d;color:#fff}.steps .now{background:var(--orange);color:#fff;font-weight:700}.thumb{width:44px;height:44px;object-fit:cover;border-radius:6px}
 </style>
 </head>
 <body>
@@ -180,11 +182,11 @@ function toggle(id){selected.has(id)?selected.delete(id):selected.add(id);bar();
 function open_(type,id){view={type,id};tab={store:'stores',driver:'drivers',zone:'zones',route:'routes'}[type];plan=null;render();
   if(type==='store'&&M){const s=get('stores',id);M.go([s.lat,s.lng])}
   if(type==='zone'&&M)M.go(get('zones',id).points[0],13);$('#panel').scrollTop=0}
-const TABS={home:'Dashboard',stores:'Stores',zones:'Zones',drivers:'Drivers',routes:'Routes',boxes:'Boxes',data:'Data'};
+const TABS={home:'Dashboard',cal:'Calendar',depot:'Depot',stores:'Stores',zones:'Zones',drivers:'Drivers',routes:'Routes',boxes:'Boxes',data:'Data'};
 function render(){
   $('#nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button class="${k===tab?'on':''}" data-a="tab" data-id="${k}">${v}</button>`).join('');
   if(view&&!get({store:'stores',driver:'drivers',zone:'zones',route:'routes'}[view.type],view.id))view=null;
-  $('#panel').innerHTML=plan?planView():view?{store:storeView,driver:driverView,zone:zoneView,route:routeView}[view.type](view.id):{home:homeView,stores:storesView,zones:zonesView,drivers:driversView,routes:routesView,boxes:boxesView,data:dataView}[tab]();
+  $('#panel').innerHTML=plan?planView():view?{store:storeView,driver:driverView,zone:zoneView,route:routeView}[view.type](view.id):{cal:calView,depot:depotView,home:homeView,stores:storesView,zones:zonesView,drivers:driversView,routes:routesView,boxes:boxesView,data:dataView}[tab]();
   drawMap();
 }
 const storeCard=(s,pick)=>`<div class="card">${pick?`<input type="checkbox" aria-label="Select" data-a="pick" data-id="${s.id}"${selected.has(s.id)?' checked':''}>`:''}<div class="g" data-a="store" data-id="${s.id}"><span class="dot" style="background:${STATUS[s.status][1]}"></span><b>${esc(s.name)}</b><div class="muted">${STATUS[s.status][0]} · ${esc(qtyText(s.boxes))}<br>${esc(zoneOf(s)?.name||'No zone')} · ${esc(driverOf(s)?.name||'No driver')}${owed(s)?` · owes ${money(owed(s))}`:''}</div></div></div>`;
@@ -211,7 +213,7 @@ function storeView(id){
   return`${back}<h2><span class="dot" style="background:${STATUS[s.status][1]}"></span>${esc(s.name)}</h2>
   <p>${esc(s.contact||'No contact')}${s.phone?` · <a href="tel:${esc(s.phone)}">${esc(s.phone)}</a>`:''}<br>${STATUS[s.status][0]}<br>${esc(qtyText(s.boxes))} (${money(valueOf(s.boxes))})<br>Zone: ${z?`<a href="#" data-a="zone" data-id="${z.id}">${esc(z.name)}</a>`:'none'} · Driver: ${d?`<a href="#" data-a="driver" data-id="${d.id}">${esc(d.name)}</a>`:'none'}<br><b>Owes ${money(owed(s))}</b></p>
   ${s.notes?`<p class="muted">${esc(s.notes)}</p>`:''}
-  <div class="row"><button class="p" data-a="visit" data-id="${id}">+ Visit</button><button class="p" data-a="planOne" data-id="${id}">Plan delivery</button><button data-a="deliver" data-id="${id}">Record delivery</button><button data-a="editStore" data-id="${id}">Edit</button></div>
+  <div class="row"><button class="p" data-a="visit" data-id="${id}">+ Visit</button><button class="p" data-a="planOne" data-id="${id}">Plan a future delivery</button><button data-a="deliver" data-id="${id}">Log a delivery already done</button><button data-a="editStore" data-id="${id}">Edit</button></div>
   <div class="row"><button data-a="move">Move pin</button><a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}" target="_blank" rel="noopener"><button>Directions</button></a><button class="d" data-a="delStore" data-id="${id}">Delete</button></div>
   <h3>History</h3>${hist.map(h=>`<div class="card"><div style="flex:1"><div class="muted">${h.date}</div>${h.html}</div><button class="d" aria-label="Delete entry" data-a="delEntry" data-id="${h.id}" data-k="${h.k}">×</button></div>`).join('')||'<p class="muted">Nothing yet.</p>'}`;
 }
@@ -273,7 +275,7 @@ function planView(){
   <h3>To load</h3><div id="load">${planTotals()}</div>
   <button class="p" data-a="saveRoute">Save route and get driver links</button><p class="muted">Next you get the map links, a PDF sheet and numbered photos to send.</p>`;
 }
-const routeCard=r=>`<div class="card"><div class="g" data-a="route" data-id="${r.id}"><b>${r.date} · ${esc(get('drivers',r.driverId)?.name||'No driver')}</b><div class="muted">${r.stops.filter(s=>s.done==='delivered').length}/${r.stops.length} delivered</div></div></div>`;
+let routeCard=r=>`<div class="card"><div class="g" data-a="route" data-id="${r.id}"><b>${r.date} · ${esc(get('drivers',r.driverId)?.name||'No driver')}</b><div class="muted">${r.stops.filter(s=>s.done==='delivered').length}/${r.stops.length} delivered</div></div></div>`;
 function routesView(){
   return`<p class="muted">To make a route, select stores in the Stores tab, then press “Plan route”.</p>${[...db.routes].sort((a,b)=>b.date.localeCompare(a.date)).map(routeCard).join('')}
   <h3>Starting points</h3><div class="row"><button data-a="addStart">+ Add starting point</button></div>${db.starts.map(s=>`<div class="card"><div class="g">★ ${esc(s.name)}</div><button class="d" data-a="delStart" data-id="${s.id}">×</button></div>`).join('')}`;
@@ -284,7 +286,7 @@ function routeView(id){
   return`${back}<h2>${r.date} · ${esc(d?.name||'No driver')}</h2>
   ${block(10,'Computer or Google Maps app')}<details><summary>Phone browser (shorter links)</summary>${block(4,'Phone browser')}</details>
   <h3>To load</h3>${totals(r.stops.filter(x=>get('stores',x.storeId)).map(x=>({boxes:stopBoxes(x)})))}
-  <h3>Stops</h3>${r.stops.map((x,i)=>{const s=get('stores',x.storeId);if(!s)return'';return`<div class="card"><b>${i+1}</b><div class="g" data-a="store" data-id="${s.id}">${esc(s.name)}<div class="muted">${esc(qtyText(stopBoxes(x)))} · ${money(valueOf(stopBoxes(x)))}${x.done?` · ${x.done==='delivered'?'✅ delivered':'❌ not delivered'}`:''}</div></div>${x.done?'':`<button data-a="stopOk" data-id="${i}">Delivered</button><button data-a="stopNo" data-id="${i}">Missed</button>`}</div>`}).join('')}
+  <h3>Stops</h3>${r.stops.map((x,i)=>{const s=get('stores',x.storeId);if(!s)return'';return`<div class="card"><b>${i+1}</b><div class="g" data-a="store" data-id="${s.id}">${esc(s.name)}<div class="muted">${esc(qtyText(stopBoxes(x)))} · ${money(valueOf(stopBoxes(x)))}${x.done?` · ${x.done==='delivered'?'✅ delivered':'❌ not delivered'}`:''}</div></div>${x.done?'':`<button data-a="stopOk" data-id="${i}">Delivered</button><button data-a="stopNo" data-id="${i}">Not delivered</button>`}</div>`}).join('')}
   <button class="d" data-a="delRoute" data-id="${id}">Delete route</button>`;
 }
 function boxesView(){
@@ -324,7 +326,7 @@ function storeForm(id,lat,lng){
 function deliveryForm(s,driverId,date,after,planned=s.boxes){
   const value=valueOf(planned);
   form('Delivery to '+s.name,field('Date','date',date,'date','required')+pickf('Driver','driverId',opts(named('drivers'),driverId,'No driver'))+boxFields(planned)
-    +field('Amount due (DA), empty = box prices','amount','','number','min="0" step="any" placeholder="'+value+'"')+field('Paid now (DA)','paid',0,'number','min="0" step="any"')+field('Unsold boxes returned','returns',0,'number','min="0"'),f=>{
+    +field('Amount due (DA), empty = box prices','amount','','number','min="0" step="any" placeholder="'+value+'"')+field('Money received now (DA). Leave 0 if not paid','paid',0,'number','min="0" step="any"')+field('Unsold boxes returned','returns',0,'number','min="0"'),f=>{
     const boxes=boxesFrom(f);
     s.deliveries.push({id:uid(),date:f.date,driverId:f.driverId,result:'delivered',boxes,amount:f.amount===''?valueOf(boxes):num(f.amount),paid:num(f.paid),returns:num(f.returns)});
     after&&after();
@@ -376,7 +378,7 @@ const A={
   down(i){i=+i;if(i<plan.stops.length-1){[plan.stops[i+1],plan.stops[i]]=[plan.stops[i],plan.stops[i+1]];render()}},
   unstop(i){plan.stops.splice(+i,1);if(!plan.stops.length)plan=null;render()},
   saveRoute(){if(!plan.driverId)return alert('Choose a driver first.');const r={id:uid(),driverId:plan.driverId,startId:plan.startId,date:plan.date||today(),stops:plan.stops.map(storeId=>({storeId,done:null,boxes:plan.boxes[storeId]}))};db.routes.push(r);plan=null;selected.clear();save();open_('route',r.id)},
-  stopOk(i){const r=get('routes',view.id),x=r.stops[i];deliveryForm(get('stores',x.storeId),r.driverId,r.date,()=>x.done='delivered',stopBoxes(x))},
+  stopOk(i){const r=get('routes',view.id),x=r.stops[i];deliveryForm(get('stores',x.storeId),r.driverId,r.date,()=>{x.done='delivered';x.did=get('stores',x.storeId).deliveries.at(-1).id},stopBoxes(x))},
   stopNo(i){const r=get('routes',view.id),x=r.stops[i];x.done='failed';get('stores',x.storeId).deliveries.push({id:uid(),date:r.date,driverId:r.driverId,result:'failed',boxes:{},amount:0,paid:0,returns:0});save();render()},
   delRoute(id){if(!confirm('Delete this route? It will no longer count in the delivery rate.'))return;db.routes=db.routes.filter(r=>r.id!==id);view=null;save();render()},
   delStart(id){db.starts=db.starts.filter(s=>s.id!==id);save();render()},
@@ -446,8 +448,8 @@ function takeFile(merge){const i=document.createElement('input');i.type='file';i
   const ph=d.photos||{};delete d.photos;
   if(!merge){if(!confirm('Replace everything here with this file?'))return;db=Object.assign(blank(),d)}
   else{lists.forEach(k=>d[k].forEach(x=>{const o=get(k,x.id);if(!o)return db[k].push(x);
-      if(k==='stores'){const before=lastVisit(o);['visits','deliveries'].forEach(h=>x[h].forEach(e=>{if(!o[h].some(y=>y.id===e.id))o[h].push(e)}));if(lastVisit(o)>before)o.status=x.status}
-      if(k==='routes')x.stops.forEach(t=>{const m=o.stops.find(y=>y.storeId===t.storeId);if(m&&!m.done)m.done=t.done})}));
+      if(k==='stores'){const before=lastVisit(o);['visits','deliveries'].forEach(h=>x[h].forEach(e=>{const y=o[h].find(y=>y.id===e.id);if(!y)o[h].push(e);else if(h==='deliveries')y.paid=Math.max(y.paid,e.paid)}));if(lastVisit(o)>before)o.status=x.status}
+      if(k==='routes')x.stops.forEach(t=>{const m=o.stops.find(y=>y.storeId===t.storeId);if(m&&t.sent)m.sent=true;if(m&&!m.done){m.done=t.done;m.did=t.did}})}));
     const st=new Map([...(db.statuses||[]),...(d.statuses||[])].map(a=>[a[0],a]));db.statuses=[...st.values()]}
   for(const[k,v]of Object.entries(ph))if(/^[a-z0-9]+$/i.test(k)&&okImg(v)&&!(merge&&PH[k]))await putPhoto(k,v);
   selected.clear();view=null;plan=null;save();render();alert('Done.')}catch(e){alert('This is not a valid MyZina file.')}};i.click()}
@@ -488,6 +490,111 @@ async function upload(tell){if(Date.now()>tokenEnd)return;try{const h={Authoriza
   settings.driveAt=new Date().toLocaleString();saveSet();if(tell){alert('Backed up to Drive.');render()}}catch(e){alert('Drive backup failed. Connect again from the Data tab.')}}
 function driveSoon(){clearTimeout(timer);timer=setTimeout(upload,8000)}
 const baseSave=save;save=function(){baseSave();driveSoon()};
+
+/* ---------- calendar, depot, payments ---------- */
+let month=today().slice(0,7),day=today();
+const openStops=()=>db.routes.flatMap(r=>r.stops.filter(x=>!x.done&&get('stores',x.storeId)).map(x=>({r,x,s:get('stores',x.storeId),b:stopBoxes(x)})));
+const delivs=()=>db.stores.flatMap(s=>s.deliveries.map(d=>({d,s})));
+const payTag=d=>d.amount>d.paid?`<b class="bad">Not fully paid: owes ${money(d.amount-d.paid)}</b> <button data-a="pay" data-id="${d.id}">Add payment</button>`:'<b class="ok">Paid</b>';
+function calView(){
+  const[y,m]=month.split('-').map(Number),open=openStops(),done=delivs().filter(a=>a.d.result==='delivered');
+  let cells=['Su','Mo','Tu','We','Th','Fr','Sa'].map(d=>`<small>${d}</small>`).join('')+'<span></span>'.repeat(new Date(y,m-1,1).getDay());
+  for(let i=1;i<=new Date(y,m,0).getDate();i++){const k=`${month}-${String(i).padStart(2,'0')}`,sent=done.filter(a=>a.d.date===k).reduce((n,a)=>n+sum(a.d.boxes),0),pl=open.filter(a=>a.r.date===k).reduce((n,a)=>n+sum(a.b),0);
+    cells+=`<button class="${k===day?'sel':''}" data-a="day" data-id="${k}"><b>${i}</b>${sent?`<div class="ok">${sent} sent</div>`:''}${pl?`<div class="wait">${pl} planned</div>`:''}</button>`}
+  const P=open.filter(a=>a.r.date===day),D=delivs().filter(a=>a.d.date===day);
+  return`<div class="row"><button data-a="month" data-id="-1">‹</button><b>${month}</b><button data-a="month" data-id="1">›</button></div><div class="cal">${cells}</div><h3>${day}</h3>
+  ${P.map(a=>`<div class="card"><div class="g" data-a="route" data-id="${a.r.id}"><b class="wait">${day<today()?'Late, no result yet':'Planned, not done yet'}</b><br>${esc(a.s.name)}<div class="muted">${esc(qtyText(a.b))} · ${esc(get('drivers',a.r.driverId)?.name||'')}</div></div></div>`).join('')}
+  ${D.map(({d,s})=>`<div class="card"><div style="flex:1"><a href="#" data-a="store" data-id="${s.id}">${esc(s.name)}</a><br>${d.result==='delivered'?`<b class="ok">Delivered</b> ${esc(qtyText(d.boxes))}<br>${payTag(d)}`:'<b class="bad">Not delivered</b>'}</div></div>`).join('')}${P.length||D.length?'':'<p class="muted">Nothing on this day.</p>'}`;
+}
+function depotView(){
+  const open=openStops(),done=delivs().filter(a=>a.d.result==='delivered');
+  const rows=db.boxTypes.map(t=>{const c=db.stock?.[t.id],out=c?done.filter(a=>parseInt(a.d.id.slice(0,-5),36)>c.at).reduce((n,a)=>n+(a.d.boxes[t.id]||0),0):0,have=c?c.n-out:0,pl=open.reduce((n,a)=>n+(a.b[t.id]||0),0);
+    return`<tr><td>${esc(t.name)}</td><td><b>${c?have:'?'}</b><br><button data-a="count" data-id="${t.id}">Set</button></td><td>${pl}</td><td class="${c&&have<pl?'bad':''}">${c?have-pl:'?'}</td><td>${done.reduce((n,a)=>n+(a.d.boxes[t.id]||0),0)}</td></tr>`}).join('');
+  return`<h2>Depot</h2><table><tr><th>Box</th><th>In depot</th><th>Planned</th><th>Free</th><th>Delivered</th></tr>${rows}</table><p class="muted">Press Set after you count or restock. Deliveries you record after that are subtracted. Returned boxes are not added back, so count again.</p>
+  <h3>Going out</h3>${open.sort((a,b)=>a.r.date.localeCompare(b.r.date)).map(a=>`<p>${a.r.date}: <a href="#" data-a="route" data-id="${a.r.id}">${esc(a.s.name)}</a>, ${esc(qtyText(a.b))}</p>`).join('')||'<p class="muted">Nothing planned.</p>'}
+  <h3>Delivered to</h3>${done.sort((a,b)=>b.d.date.localeCompare(a.d.date)).slice(0,50).map(({d,s})=>`<p>${d.date}: <a href="#" data-a="store" data-id="${s.id}">${esc(s.name)}</a>, ${esc(qtyText(d.boxes))}<br>${payTag(d)}</p>`).join('')||'<p class="muted">Nothing delivered yet.</p>'}`;
+}
+routeCard=r=>{const n=r.stops.filter(s=>s.done).length;return`<div class="card"><div class="g" data-a="route" data-id="${r.id}"><b>${r.date} · ${esc(get('drivers',r.driverId)?.name||'No driver')}</b><div class="${n===r.stops.length?'ok':'wait'}">${!n?'Planned, not done yet':n<r.stops.length?`In progress: ${n} of ${r.stops.length}`:'Finished'}</div></div></div>`};
+const sv=storeView;storeView=id=>{const s=get('stores',id),next=openStops().filter(a=>a.s.id===id),due=s.deliveries.filter(d=>d.amount>d.paid);
+  return sv(id).replace('<h3>History</h3>',`${db.routes.flatMap(r=>r.stops.map((x,i)=>x.storeId===id&&(!x.done||r.date>=today())?stepCard(r,i):'')).join('')}${due.map(d=>`<p>${d.date}: ${payTag(d)}</p>`).join('')}<h3>History</h3>`)};
+const pic=src=>new Promise(ok=>{const i=new Image();i.crossOrigin='anonymous';i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=src});
+async function mapImage(pts,W,H){
+  const px=([a,b],z)=>{const n=256*2**z,s=Math.sin(a*Math.PI/180);return[(b+180)/360*n,(.5-Math.log((1+s)/(1-s))/(4*Math.PI))*n]};
+  let z=16,P;const span=k=>Math.max(...P.map(p=>p[k]))-Math.min(...P.map(p=>p[k]));
+  for(;;z--){P=pts.map(p=>px(p,z));if(z<3||(span(0)<W-120&&span(1)<H-120))break}
+  const x0=(Math.max(...P.map(p=>p[0]))+Math.min(...P.map(p=>p[0]))-W)/2,y0=(Math.max(...P.map(p=>p[1]))+Math.min(...P.map(p=>p[1]))-H)/2;
+  const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d'),jobs=[];
+  for(let x=Math.floor(x0/256);x*256<x0+W;x++)for(let y=Math.floor(y0/256);y*256<y0+H;y++)jobs.push(pic(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`).then(i=>i&&g.drawImage(i,x*256-x0,y*256-y0)));
+  await Promise.all(jobs);
+  g.strokeStyle='#52070C';g.lineWidth=4;g.beginPath();P.forEach((p,i)=>g[i?'lineTo':'moveTo'](p[0]-x0,p[1]-y0));g.stroke();
+  g.font='bold 24px sans-serif';g.textAlign='center';g.textBaseline='middle';
+  P.forEach((p,i)=>{g.fillStyle='#52070C';g.beginPath();g.arc(p[0]-x0,p[1]-y0,22,0,7);g.fill();g.fillStyle='#fff';g.fillText(i+1,p[0]-x0,p[1]-y0)});
+  g.textAlign='right';g.font='18px sans-serif';g.fillStyle='#000';g.fillText('© OpenStreetMap contributors',W-8,H-14);return c}
+async function makePdf(id){
+  if(!window.jspdf)await load('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+  const r=get('routes',id),ss=r.stops.map(x=>[x,get('stores',x.storeId)]).filter(a=>a[1]),pdf=new jspdf.jsPDF(),k=210/1240;
+  const c=document.createElement('canvas');c.width=1240;c.height=1754;const g=c.getContext('2d');let y,links_=[],first=true;
+  const fresh=()=>{g.fillStyle='#fff';g.fillRect(0,0,1240,1754);y=70;links_=[]};
+  const text=(t,size=28)=>{g.fillStyle='#2E1A12';g.textAlign='left';g.textBaseline='alphabetic';g.font=`${size}px sans-serif`;g.fillText(t,60,y,1120);y+=size*1.5};
+  const button=(t,url)=>{g.fillStyle='#D65919';g.fillRect(60,y-30,560,56);g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';g.font='bold 28px sans-serif';g.fillText(t,340,y-2);links_.push([60,y-30,560,56,url]);y+=76};
+  const flush=()=>{if(!first)pdf.addPage();first=false;pdf.addImage(c.toDataURL('image/jpeg',.85),'JPEG',0,0,210,297);links_.forEach(([a,b,w,h,url])=>pdf.link(a*k,b*k,w*k,h*k,{url}))};
+  fresh();text(`${r.name||'Route'}, ${r.date}, ${get('drivers',r.driverId)?.name||''}`,46);
+  g.drawImage(await mapImage(ss.map(a=>[a[1].lat,a[1].lng]),1120,800),60,y);y+=860;
+  links(r,10).forEach(l=>{if(y>1680){flush();fresh()}button(`Open stops ${l.from} to ${l.to} in Maps`,l.url)});flush();
+  for(const[i,[x,s]]of ss.entries()){if(i%2===0)fresh();else y=910;
+    text(`${i+1}. ${s.name}`,42);text(`${s.phone||''}  ${qtyText(stopBoxes(x))}, ${money(valueOf(stopBoxes(x)))}`);y+=20;
+    button(`Directions to stop ${i+1}`,`https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}`);
+    const im=PH[s.id]&&await pic(URL.createObjectURL(await numbered(PH[s.id],i+1)));
+    if(im){const q=Math.min(1120/im.width,560/im.height);g.drawImage(im,60,y,im.width*q,im.height*q)}
+    if(i%2===1||i===ss.length-1)flush()}
+  return new File([pdf.output('blob')],`route-${r.date}.pdf`,{type:'application/pdf'})}
+const save_=f=>{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()};
+Object.assign(A,{
+  day(k){day=k;render()},month(n){const[y,m]=month.split('-').map(Number),d=new Date(Date.UTC(y,m-1+Number(n),1));month=d.toISOString().slice(0,7);render()},
+  count(id){const n=prompt('How many of this box are in the depot now?');if(n===null||n.trim()==='')return;(db.stock||={})[id]={n:Math.floor(num(n)),at:Date.now()};save();render()},
+  pay(id){const{d}=delivs().find(a=>a.d.id===id),n=prompt('Money received now (DA)',d.amount-d.paid);if(n===null)return;d.paid+=num(n);save();render()},
+  async sheet(id){const d=$('#dlg');d.onclose=null;d.innerHTML='<p>Making the PDF…</p>';d.showModal();
+    try{const f=await makePdf(id),text=links(get('routes',id),10).map(l=>`Stops ${l.from}-${l.to}: ${l.url}`).join('\n');
+      d.innerHTML='<h2>PDF ready</h2><div class="row"></div>';
+      const add=(t,fn)=>{const b=document.createElement('button');b.textContent=t;b.onclick=fn;d.lastChild.append(b)};
+      if(navigator.canShare?.({files:[f]}))add('Send PDF',()=>navigator.share({files:[f]}).catch(()=>{}));
+      add('Download PDF',()=>save_(f));
+      add('Send links as a message',()=>navigator.share?navigator.share({text}).catch(()=>{}):A.copy(text));
+      add('Close',()=>d.close())}
+    catch(e){d.close();alert('Could not make the PDF. Check your internet connection and try again.')}}
+});
+
+/* ---------- steps, route names, reuse, preview, box photos ---------- */
+const thumb=id=>PH[id]&&okImg(PH[id])?`<img class="thumb" src="${PH[id]}" alt="">`:'';
+const rname=r=>r.name||'Unnamed route';
+function stepCard(r,i){
+  const x=r.stops[i],s=get('stores',x.storeId);if(!s)return'';
+  const n=x.done?3:x.sent?2:1,d=s.deliveries.find(d=>d.id===x.did),k=`${r.id}:${i}`;
+  const bar=['1. Planned','2. On the way',x.done==='failed'?'3. Not delivered':'3. Finished'].map((t,j)=>`<span class="${j+1<n||x.done?'was':j+1===n?'now':''}">${t}</span>`).join('');
+  const act=n===1?`<button class="p" data-a="stepGo" data-id="${k}">Sent to driver</button>`:n===2?`<button class="p" data-a="stepOk" data-id="${k}">Delivered</button><button data-a="stepNo" data-id="${k}">Not delivered</button>`:d&&d.result==='delivered'?payTag(d):'';
+  return`<div class="card"><div style="flex:1;min-width:0"><a href="#" data-a="store" data-id="${s.id}"><b>${i+1}. ${esc(s.name)}</b></a><div class="muted">${esc(rname(r))}, ${esc(r.date)}<br>${esc(qtyText(stopBoxes(x)))}</div><div class="steps">${bar}</div><div class="row">${act}</div></div></div>`;
+}
+const rv=routeView;routeView=id=>{const r=get('routes',id);
+  return rv(id).split('<h3>Stops</h3>')[0].replace('<h2>',`<h2>${esc(rname(r))}</h2><div class="row"><button class="p" data-a="reuse" data-id="${id}">Reuse</button><button data-a="preview" data-id="${id}">Preview boxes</button><button data-a="rename" data-id="${id}">Rename</button></div><h2 style="font-size:14px">`)
+  +`<h3>Stops</h3><div class="row"><button data-a="allGo" data-id="${id}">Mark all as sent to driver</button></div>${r.stops.map((x,i)=>stepCard(r,i)).join('')}<button class="d" data-a="delRoute" data-id="${id}">Delete route</button>`};
+const pv=planView;planView=()=>pv().replace('<div class="row">',`<div class="row"><input type="text" data-p="name" placeholder="Route name (required)" value="${esc(plan.name||'')}"></div><div class="row">`);
+const rc=routeCard;routeCard=r=>rc(r).replace('<b>',`<b>${esc(rname(r))}</b><br><b>`).replace(/<\/div><\/div>$/,`</div></div><button data-a="preview" data-id="${r.id}">Preview</button></div>`);
+const bx=boxesView;boxesView=()=>bx().replace(/<div class="g" data-a="editBox" data-id="(\w+)">/g,(m,id)=>`${thumb(id)}<button data-a="photo" data-id="${id}">Photo</button>${m}`);
+const oldSave=A.saveRoute;
+const stepAt=k=>{const[id,i]=k.split(':'),r=get('routes',id);return[r,r.stops[i],get('stores',r.stops[i].storeId)]};
+Object.assign(A,{
+  saveRoute(){const name=(plan.name||'').trim();if(!name)return alert('Give the route a name first.');if(!plan.driverId)return alert('Choose a driver first.');oldSave();db.routes.at(-1).name=name;save();render()},
+  reuse(id){const r=get('routes',id),x=r.stops.filter(x=>get('stores',x.storeId));if(!x.length)return alert('The stores on this route were deleted.');
+    plan={name:r.name||'',driverId:r.driverId,startId:r.startId,date:today(),stops:x.map(a=>a.storeId),boxes:Object.fromEntries(x.map(a=>[a.storeId,{...stopBoxes(a)}]))};view=null;tab='routes';render();$('#panel').scrollTop=0},
+  rename(id){const r=get('routes',id),n=prompt('Route name',r.name||'');if(n?.trim()){r.name=n.trim();save();render()}},
+  preview(id){const r=get('routes',id),d=$('#dlg'),row=b=>db.boxTypes.filter(t=>b[t.id]).map(t=>`<div class="row">${thumb(t.id)} ${b[t.id]} × ${esc(t.name)}</div>`).join('')||'<p class="muted">No boxes.</p>',all={};
+    const stops=r.stops.map((x,i)=>{const s=get('stores',x.storeId);if(!s)return'';const b=stopBoxes(x);for(const[k,q]of Object.entries(b))all[k]=(all[k]||0)+q;return`<h3>${i+1}. ${esc(s.name)}</h3>${row(b)}`}).join('');
+    d.onclose=null;d.innerHTML=`<form method="dialog"><h2>${esc(rname(r))}</h2>${stops}<h3>Total to load: ${sum(all)} boxes, ${money(valueOf(all))}</h3>${row(all)}<button>Close</button></form>`;d.showModal()},
+  stepGo(k){const[,x]=stepAt(k);x.sent=true;save();render()},
+  allGo(id){get('routes',id).stops.forEach(x=>x.sent=true);save();render()},
+  stepOk(k){const[r,x,s]=stepAt(k);deliveryForm(s,r.driverId,r.date,()=>{x.done='delivered';x.did=s.deliveries.at(-1).id},stopBoxes(x))},
+  stepNo(k){const[r,x,s]=stepAt(k);if(!confirm('Mark as not delivered?'))return;x.done='failed';s.deliveries.push({id:uid(),date:r.date,driverId:r.driverId,result:'failed',boxes:{},amount:0,paid:0,returns:0});save();render()}
+});
 
 render();
 (settings.gkey?googleMap():osmMap()).then(m=>{M=m;render();if(db.stores.length)M.go([db.stores[0].lat,db.stores[0].lng],12)})
